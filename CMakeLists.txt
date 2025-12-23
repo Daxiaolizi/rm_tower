@@ -11,6 +11,8 @@ find_package(catkin REQUIRED COMPONENTS
         pluginlib
         rm_common
         cv_bridge
+        pcl_conversions
+        pcl_ros
 )
 
 find_package(OpenCV REQUIRED)

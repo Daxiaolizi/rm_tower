@@ -6,7 +6,7 @@
 #define RM_TOWER_H
 #include "rm_msgs/ClientMapReceiveData.h"
 #include "rm_msgs/DartPositionInCam.h"
-#include "rm_msgs/DartRemainingTime.h"
+#include "rm_msgs/DartInfo.h"
 #include "rm_msgs/EventData.h"
 #include "rm_msgs/GameRobotHp.h"
 #include "rm_msgs/RadarInfo.h"
@@ -34,6 +34,11 @@
 #include <sensor_msgs/Image.h>
 #include <std_msgs/String.h>
 #include <thread>
+#include <pcl/point_cloud.h>
+#include <pcl/point_types.h>
+#include <pcl/PCLPointCloud2.h>
+#include <sensor_msgs/PointCloud2.h>
+#include <pcl_conversions/pcl_conversions.h>
 #include "time_change_missing.hpp"
 
 #define ROBOT_NUM 6
@@ -101,14 +106,15 @@ private:
   void gameStatusCallBack(const rm_msgs::GameStatus& game_status);
   void radarMarkCallBack(const rm_msgs::RadarMarkData& radar_mark);
   void radarInfoCallBack(const rm_msgs::RadarInfo& radar_info);
+  void radarClusterCallBack(const sensor_msgs::PointCloud2::ConstPtr& cluster);
 
   void radarLeftMapCallBack(const rm_msgs::ClientMapDataArray& data_array);
   void radarRightMapCallBack(const rm_msgs::ClientMapDataArray& data_array);
   void radarMapCallBack(const rm_msgs::ClientMapDataArray& data_array);
 
   void gameRobotHpCallBack(const rm_msgs::GameRobotHp& robotHp);
-  void eventDataCallBack(const rm_msgs::EventData& eventData);
-  void dartRemainingTimeDataCallBack(const rm_msgs::DartRemainingTime& dartRemainingTime);
+  // void eventDataCallBack(const rm_msgs::EventData& eventData);
+  void dartRemainingTimeDataCallBack(const rm_msgs::DartInfo& dartRemainingTime);
   void sentryAttackingTargetCallBack(const rm_msgs::SentryAttackingTarget& sentryAttackingTarget);
   void rightCameraCallBack(const sensor_msgs::CompressedImageConstPtr& image);
   void getDartRect();
@@ -129,6 +135,9 @@ private:
   cv::Mat image_;
   cv::Mat warning_image_;
   int dart_time_ = 0;
+  pcl::PointCloud<pcl::PointXYZ>::Ptr latest_clusters_;
+  std::mutex clusters_mutex_;//mapMain和回调会在不同线程中访问数据
+
 
   ros::Subscriber game_status_sub_;
   ros::Subscriber radar_mark_sub_;
@@ -138,6 +147,7 @@ private:
 
   ros::Subscriber radar_left_map_sub_;
   ros::Subscriber radar_right_map_sub_;
+  ros::Subscriber radar_cluster_sub_;
   ros::Subscriber radar_map_sub_;
 
   ros::Subscriber dart_position_sub_;

@@ -21,7 +21,7 @@ void RmTower::onInit()
   game_status_sub_ = nh_.subscribe("/rm_referee/game_status", 1, &RmTower::gameStatusCallBack, this);
   radar_mark_sub_ = nh_.subscribe("/rm_referee/radar_mark", 1, &RmTower::radarMarkCallBack, this);
   radar_info_sub_ = nh_.subscribe("/rm_referee/radar_info", 1, &RmTower::radarInfoCallBack, this);
-
+  radar_cluster_sub_ = nh_.subscribe("/livox/lidar_cluster", 10, &RmTower::radarClusterCallBack, this);
   sentry_to_radar_sub_ = nh_.subscribe("/rm_referee/sentry_target_to_radar", 1, &RmTower::sentryAttackingTargetCallBack, this);
 
   radar_left_map_sub_ = nh_.subscribe("/rm_radar_left/detections", 5, &RmTower::radarLeftMapCallBack, this);
@@ -32,7 +32,7 @@ void RmTower::onInit()
 //  radar_map_sub_ = nh_.subscribe("/rm_radar/detections", 5, &RmTower::radarMapCallBack, this);
 
   game_robot_hp_sub_ = nh_.subscribe("/rm_referee/game_robot_hp", 1, &RmTower::gameRobotHpCallBack, this);
-  event_data_sub_ = nh_.subscribe("/rm_referee/event_data", 1, &RmTower::eventDataCallBack, this);
+  // event_data_sub_ = nh_.subscribe("/rm_referee/event_data", 1, &RmTower::eventDataCallBack, this);
   dart_remaining_time_data_sub_ = nh_.subscribe("/rm_referee/dart_remaining_time_data", 1, &RmTower::dartRemainingTimeDataCallBack, this);
 
   dart_img_pub_ = nh_.advertise<sensor_msgs::Image>("/dart_test", 1);
@@ -93,6 +93,7 @@ RmTower::RmTower()
 
   last_marked_time_.assign(ROBOT_NUM, ros::Time::now());
   dart_target_ = 0;
+  latest_clusters_.reset(new pcl::PointCloud<pcl::PointXYZ>);
 }
 
 RmTower::~RmTower() = default;
@@ -133,7 +134,7 @@ void RmTower::radarMarkCallBack(const rm_msgs::RadarMarkData& radar_mark)
     engineer_marked_ = false;
   mark_info_[2] = radar_mark.mark_standard_3_progress;
   mark_info_[3] = radar_mark.mark_standard_4_progress;
-  mark_info_[4] = radar_mark.mark_standard_5_progress;
+  // mark_info_[4] = radar_mark.mark_standard_5_progress;
   mark_info_[5] = radar_mark.mark_sentry_progress;
 }
 
@@ -163,7 +164,7 @@ void RmTower::radarInfoCallBack(const rm_msgs::RadarInfo& radar_info)
   }
 }
 
-void RmTower::gameRobotHpCallBack(const rm_msgs::GameRobotHp& robotHp)
+void RmTower::gameRobotHpCallBack(const rm_msgs::GameRobotHp& robotHp)  //读不到血量了
 {
   if (game_process_ == 4) {
     int our_hero_dhp = 0;
@@ -218,20 +219,20 @@ void RmTower::gameRobotHpCallBack(const rm_msgs::GameRobotHp& robotHp)
   }
 }
 
-void RmTower::eventDataCallBack(const rm_msgs::EventData& eventData)
-{
-  if (game_process_ == 4) {
-    if (eventData.ring_elevated_ground_state == 2)
-      ring_elevated_ground_occupied_ = true;
-    else
-      ring_elevated_ground_occupied_ = false;
+// void RmTower::eventDataCallBack(const rm_msgs::EventData& eventData)
+// {
+//   if (game_process_ == 4) {
+//     if (eventData.ring_elevated_ground_state == 2)
+//       ring_elevated_ground_occupied_ = true;
+//     else
+//       ring_elevated_ground_occupied_ = false;
 
-    if (eventData.r3_state != 0)
-      hero_on_r3_ = true;
-    else
-      hero_on_r3_ = false;
-  }
-}
+//     if (eventData.r3_state != 0)
+//       hero_on_r3_ = true;
+//     else
+//       hero_on_r3_ = false;
+//   }
+// }
 
 void RmTower::radarLeftMapCallBack(const rm_msgs::ClientMapDataArray& data_array)
 {
@@ -242,10 +243,10 @@ void RmTower::radarLeftMapCallBack(const rm_msgs::ClientMapDataArray& data_array
   }
 }
 
-void RmTower::dartRemainingTimeDataCallBack(const rm_msgs::DartRemainingTime &dartRemainingTime)
+void RmTower::dartRemainingTimeDataCallBack(const rm_msgs::DartInfo &dartRemainingTime)
 {
   if (game_process_ == 4) {
-    int dart_target = dartRemainingTime.dart_aim_state / 32;
+    int dart_target = dartRemainingTime.dart_last_aim_state / 32;
     if (dart_target != dart_target_ && todo_double_) {
       dart_target_ = dart_target;
       rm_msgs::RadarInfo radar_info;
@@ -269,7 +270,7 @@ void RmTower::getWall(cv::Mat &image)
   cv::Mat element = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(7, 7), cv::Point(-1, -1));
   cv::erode(image, image, element);
 
-  map_binary_ = image.clone();
+  map_binary_ = image.clone();  
 }
 
 void RmTower::sentryAttackingTargetCallBack(const rm_msgs::SentryAttackingTarget &sentryAttackingTarget)
@@ -286,8 +287,7 @@ void RmTower::sentryAttackingTargetCallBack(const rm_msgs::SentryAttackingTarget
   sentry_get_ = true;
 }
 
-void RmTower::radarRightMapCallBack(
-    const rm_msgs::ClientMapDataArray &data_array)
+void RmTower::radarRightMapCallBack(const rm_msgs::ClientMapDataArray &data_array)
 {
   for (auto i : data_array.array)
   {
@@ -311,31 +311,31 @@ void RmTower::radarMapCallBack(
   }
 }
 
-bool RmTower::collision_detection(
-    const rm_msgs::ClientMapData &last_position,
-    const rm_msgs::ClientMapData &current_position) {
-  float last_x = (last_position.target_position_x + 1.5f) / 0.029f;
-  float last_y = (last_position.target_position_y + 1.5f) / 0.029f;
+// bool RmTower::collision_detection(
+//     const rm_msgs::ClientMapData &last_position,
+//     const rm_msgs::ClientMapData &current_position) {
+//   float last_x = (last_position.target_position_x + 1.5f) / 0.029f;
+//   float last_y = (last_position.target_position_y + 1.5f) / 0.029f;
 
-  float current_x = (current_position.target_position_x + 1.5f) / 0.029f;
-  float current_y = (current_position.target_position_y + 1.5f) / 0.029f;
+//   float current_x = (current_position.target_position_x + 1.5f) / 0.029f;
+//   float current_y = (current_position.target_position_y + 1.5f) / 0.029f;
 
-  float k = (current_y - last_y) / (current_x - last_x);
-  float b = current_y - k * current_x;
+//   float k = (current_y - last_y) / (current_x - last_x);
+//   float b = current_y - k * current_x;
 
-  int current_large_last = 1;
-  int init_x = int(last_x);
-  int target_x = int(current_x);
-  if (last_x > current_x)
-    current_large_last = -1;
-  int step = 3 * current_large_last;
+//   int current_large_last = 1;
+//   int init_x = int(last_x);
+//   int target_x = int(current_x);
+//   if (last_x > current_x)
+//     current_large_last = -1;
+//   int step = 3 * current_large_last;
 
-  for (int i = init_x + current_large_last; i * current_large_last <= target_x * current_large_last; i += step)
-    if (map_binary_.at<uchar>(i, int(k * i + b)) == 0) {
-      return true;
-    }
-  return false;
-}
+//   for (int i = init_x + current_large_last; i * current_large_last <= target_x * current_large_last; i += step)
+//     if (map_binary_.at<uchar>(i, int(k * i + b)) == 0) {
+//       return true;
+//     }
+//   return false;
+// }//这个可以删掉了，碰撞检测
 
 void RmTower::rightCameraCallBack(
     const sensor_msgs::CompressedImageConstPtr &image)
@@ -382,6 +382,16 @@ void RmTower::rightCameraCallBack(
 //  cv::rectangle(cv_image_->image, dart_rect_, cv::Scalar(255, 255, 0), 4);
 }
 
+void RmTower::radarClusterCallBack(const sensor_msgs::PointCloud2::ConstPtr& msg)
+{
+  pcl::PointCloud<pcl::PointXYZ>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZ>());
+  pcl::fromROSMsg(*msg, *cloud);
+
+  std::lock_guard<std::mutex> lock(clusters_mutex_);
+  latest_clusters_ = cloud;
+
+}
+
 void RmTower::getDartRect()
 {
   cv::namedWindow("dart_warn", cv::WINDOW_KEEPRATIO);
@@ -412,10 +422,10 @@ void RmTower::mapMain()
       {
         missing_selector_[i].update();
 
-        if (mark_info_[i] >= 100)
+        if (mark_info_[i] >= 100) //需要走无线链路
           missing_selector_[i].reset();
 
-        if (robot_hp_[i] == 0)
+        if (robot_hp_[i] == 0) //现在只有解析信息波可以知道信息，这个考虑保留（不报错的话）
         {
           vel_[i].x = 0;
           vel_[i].y = 0;
@@ -435,7 +445,7 @@ void RmTower::mapMain()
           map_pub_list_.array[i] = right_map_list_.array[i];
           current_detected_[i] = true;
         }
-        if (sentry_get_) {
+        if (sentry_get_) { //烧饼和我们的坐标系不统一噢
           map_pub_list_.array[sentry_target_to_radar_msg_.target_robot_ID] = sentry_target_to_radar_msg_;
           sentry_get_ = false;
           current_detected_[i] = true;
@@ -450,61 +460,61 @@ void RmTower::mapMain()
           }
           else
           {
-            if (collision_detection(map_last_pub_list_.array[i],
-                                    map_pub_list_.array[i]))
-            {
-              float radius =
-                  sqrt(vel_[i].x * vel_[i].x + vel_[i].y * vel_[i].y);
-              double last_direction = atan(vel_[i].y / vel_[i].x);
-              double step = CV_PI / 4;
-              double left_angle = last_direction + step;
-              double right_angle = last_direction - step;
-              rm_msgs::ClientMapData left_position =
-                  map_last_pub_list_.array[i];
-              rm_msgs::ClientMapData right_position =
-                  map_last_pub_list_.array[i];
-              while (left_angle - right_angle < CV_PI) {
-                left_position.target_position_x =
-                    map_last_pub_list_.array[i].target_position_x +
-                    radius * cos(left_angle);
-                left_position.target_position_y =
-                    map_last_pub_list_.array[i].target_position_y +
-                    radius * sin(left_angle);
-                if (!collision_detection(map_last_pub_list_.array[i],
-                                         left_position)) {
-                  map_pub_list_.array[i] = left_position;
-                  vel_[i].x = radius * cos(left_angle);
-                  vel_[i].y = radius * sin(left_angle);
-                  break;
-                }
-                left_angle += step;
-                right_position.target_position_x =
-                    map_last_pub_list_.array[i].target_position_x +
-                    radius * cos(right_angle);
-                right_position.target_position_y =
-                    map_last_pub_list_.array[i].target_position_y +
-                    radius * sin(right_angle);
-                if (!collision_detection(map_last_pub_list_.array[i],
-                                         right_position)) {
-                  map_pub_list_.array[i] = right_position;
-                  vel_[i].x = radius * cos(right_angle);
-                  vel_[i].y = radius * sin(right_angle);
-                  break;
-                }
-                right_angle -= step;
-              }
-              if (left_angle - right_angle >= CV_PI)
-              {
-                map_pub_list_.array[i] = map_last_pub_list_.array[i];
-                vel_[i].x = 0;
-                vel_[i].y = 0;
-              }
-            } else {
-              vel_[i].x = map_pub_list_.array[i].target_position_x -
-                          map_last_pub_list_.array[i].target_position_x;
-              vel_[i].y = map_pub_list_.array[i].target_position_y -
-                          map_last_pub_list_.array[i].target_position_y;
-            }
+            // if (collision_detection(map_last_pub_list_.array[i],
+            //                         map_pub_list_.array[i]))
+            // {
+            //   float radius =
+            //       sqrt(vel_[i].x * vel_[i].x + vel_[i].y * vel_[i].y);
+            //   double last_direction = atan(vel_[i].y / vel_[i].x);
+            //   double step = CV_PI / 4;
+            //   double left_angle = last_direction + step;
+            //   double right_angle = last_direction - step;
+            //   rm_msgs::ClientMapData left_position =
+            //       map_last_pub_list_.array[i];
+            //   rm_msgs::ClientMapData right_position =
+            //       map_last_pub_list_.array[i];
+            //   while (left_angle - right_angle < CV_PI) {
+            //     left_position.target_position_x =
+            //         map_last_pub_list_.array[i].target_position_x +
+            //         radius * cos(left_angle);
+            //     left_position.target_position_y =
+            //         map_last_pub_list_.array[i].target_position_y +
+            //         radius * sin(left_angle);
+            //     if (!collision_detection(map_last_pub_list_.array[i],
+            //                              left_position)) {
+            //       map_pub_list_.array[i] = left_position;
+            //       vel_[i].x = radius * cos(left_angle);
+            //       vel_[i].y = radius * sin(left_angle);
+            //       break;
+            //     }
+            //     left_angle += step;
+            //     right_position.target_position_x =
+            //         map_last_pub_list_.array[i].target_position_x +
+            //         radius * cos(right_angle);
+            //     right_position.target_position_y =
+            //         map_last_pub_list_.array[i].target_position_y +
+            //         radius * sin(right_angle);
+            //     if (!collision_detection(map_last_pub_list_.array[i],
+            //                              right_position)) {
+            //       map_pub_list_.array[i] = right_position;
+            //       vel_[i].x = radius * cos(right_angle);
+            //       vel_[i].y = radius * sin(right_angle);
+            //       break;
+            //     }
+            //     right_angle -= step;
+            //   }
+            //   if (left_angle - right_angle >= CV_PI)
+            //   {
+            //     map_pub_list_.array[i] = map_last_pub_list_.array[i];
+            //     vel_[i].x = 0;
+            //     vel_[i].y = 0;
+            //   }
+            // } else {
+            //   vel_[i].x = map_pub_list_.array[i].target_position_x -
+            //               map_last_pub_list_.array[i].target_position_x;
+            //   vel_[i].y = map_pub_list_.array[i].target_position_y -
+            //               map_last_pub_list_.array[i].target_position_y;
+            // }
           }
           missing_time_[i] = 0;
           last_marked_time_[i] = ros::Time::now();
@@ -514,70 +524,104 @@ void RmTower::mapMain()
         if (!current_detected_[i])
         {
           missing_time_[i]++;
-          if (mark_info_[i] >= 100)
+          bool found_in_lidar = false;
+          const float SERACH_RADIUS = 1.5f;
+          std::lock_guard<std::mutex> lock(clusters_mutex_);//方便锁自动释放
+          if(!latest_clusters_->empty())
           {
-            map_pub_list_.array[i].target_position_x = map_last_pub_list_.array[i].target_position_x + vel_[i].x;
-            map_pub_list_.array[i].target_position_y = map_last_pub_list_.array[i].target_position_y + vel_[i].y;
-            if (collision_detection(map_last_pub_list_.array[i], map_pub_list_.array[i]))
+            float min_dist_sq = SERACH_RADIUS * SERACH_RADIUS;
+            pcl::PointXYZ best_match_point;
+            float last_x = map_last_pub_list_.array[i].target_position_x;
+            float last_y = map_last_pub_list_.array[i].target_position_y;
+            for (const auto& point :latest_clusters_->points)
             {
-              if (missing_time_[i] < max_missing_time_[i] / 4)
+              float dx = point.x- last_x;
+              float dy = point.y- last_y;
+              float dist_sq = dx * dx + dy * dy;
+              if (dist_sq < min_dist_sq)
               {
-                float radius =
-                    sqrt(vel_[i].x * vel_[i].x + vel_[i].y * vel_[i].y);
-                double last_direction = atan(vel_[i].y / vel_[i].x);
-                double step = CV_PI / 4;
-                double left_angle = last_direction + step;
-                double right_angle = last_direction - step;
-                rm_msgs::ClientMapData left_position =
-                    map_last_pub_list_.array[i];
-                rm_msgs::ClientMapData right_position =
-                    map_last_pub_list_.array[i];
-                while (left_angle - right_angle < CV_PI) {
-                  left_position.target_position_x =
-                      map_last_pub_list_.array[i].target_position_x +
-                      radius * cos(left_angle);
-                  left_position.target_position_y =
-                      map_last_pub_list_.array[i].target_position_y +
-                      radius * sin(left_angle);
-                  if (!collision_detection(map_last_pub_list_.array[i],
-                                           left_position)) {
-                    map_pub_list_.array[i] = left_position;
-                    vel_[i].x = radius * cos(left_angle);
-                    vel_[i].y = radius * sin(left_angle);
-                    break;
-                  }
-                  left_angle += step;
-                  right_position.target_position_x =
-                      map_last_pub_list_.array[i].target_position_x +
-                      radius * cos(right_angle);
-                  right_position.target_position_y =
-                      map_last_pub_list_.array[i].target_position_y +
-                      radius * sin(right_angle);
-                  if (!collision_detection(map_last_pub_list_.array[i],
-                                           right_position)) {
-                    map_pub_list_.array[i] = right_position;
-                    vel_[i].x = radius * cos(right_angle);
-                    vel_[i].y = radius * sin(right_angle);
-                    break;
-                  }
-                  right_angle -= step;
-                }
-                if (left_angle - right_angle >= CV_PI)
-                {
-                  map_pub_list_.array[i] = map_last_pub_list_.array[i];
-                  vel_[i].x = 0;
-                  vel_[i].y = 0;
-                }
-              }
-              else
-              {
-                map_pub_list_.array[i] = map_last_pub_list_.array[i];
-                vel_[i].x = 0;
-                vel_[i].y = 0;
+                min_dist_sq = dist_sq;
+                best_match_point = point;
+                found_in_lidar = true;
               }
             }
-            last_marked_time_[i] = ros::Time::now();
+            if (found_in_lidar)
+            {
+              //用这个雷达点的位置作为当前预测位置
+              map_pub_list_.array[i].target_position_x = best_match_point.x;
+              map_pub_list_.array[i].target_position_y = best_match_point.y;
+            }
+            
+
+            
           }
+          if (!found_in_lidar)
+          {
+            if (mark_info_[i] >= 100)
+            {
+              map_pub_list_.array[i].target_position_x = map_last_pub_list_.array[i].target_position_x + vel_[i].x;
+              map_pub_list_.array[i].target_position_y = map_last_pub_list_.array[i].target_position_y + vel_[i].y; // 加个卡尔曼滤波
+              // if (collision_detection(map_last_pub_list_.array[i], map_pub_list_.array[i]))
+              // {
+              //   if (missing_time_[i] < max_missing_time_[i] / 4)
+              //   {
+              //     float radius =
+              //         sqrt(vel_[i].x * vel_[i].x + vel_[i].y * vel_[i].y);
+              //     double last_direction = atan(vel_[i].y / vel_[i].x);
+              //     double step = CV_PI / 4;
+              //     double left_angle = last_direction + step;
+              //     double right_angle = last_direction - step;
+              //     rm_msgs::ClientMapData left_position =
+              //         map_last_pub_list_.array[i];
+              //     rm_msgs::ClientMapData right_position =
+              //         map_last_pub_list_.array[i];
+              //     while (left_angle - right_angle < CV_PI) {
+              //       left_position.target_position_x =
+              //           map_last_pub_list_.array[i].target_position_x +
+              //           radius * cos(left_angle);
+              //       left_position.target_position_y =
+              //           map_last_pub_list_.array[i].target_position_y +
+              //           radius * sin(left_angle);
+              //       if (!collision_detection(map_last_pub_list_.array[i],
+              //                                left_position)) {
+              //         map_pub_list_.array[i] = left_position;
+              //         vel_[i].x = radius * cos(left_angle);
+              //         vel_[i].y = radius * sin(left_angle);
+              //         break;
+              //       }
+              //       left_angle += step;
+              //       right_position.target_position_x =
+              //           map_last_pub_list_.array[i].target_position_x +
+              //           radius * cos(right_angle);
+              //       right_position.target_position_y =
+              //           map_last_pub_list_.array[i].target_position_y +
+              //           radius * sin(right_angle);
+              //       if (!collision_detection(map_last_pub_list_.array[i],
+              //                                right_position)) {
+              //         map_pub_list_.array[i] = right_position;
+              //         vel_[i].x = radius * cos(right_angle);
+              //         vel_[i].y = radius * sin(right_angle);
+              //         break;
+              //       }
+              //       right_angle -= step;
+              //     }
+              //     if (left_angle - right_angle >= CV_PI)
+              //     {
+              //       map_pub_list_.array[i] = map_last_pub_list_.array[i];
+              //       vel_[i].x = 0;
+              //       vel_[i].y = 0;
+              //     }
+              //   }
+              //   else
+              //   {
+              //     map_pub_list_.array[i] = map_last_pub_list_.array[i];
+              //     vel_[i].x = 0;
+              //     vel_[i].y = 0;
+              //   }
+              // }
+              last_marked_time_[i] = ros::Time::now();
+            }
+          
           else
           {
             vel_[i].x = 0;
@@ -594,7 +638,9 @@ void RmTower::mapMain()
                   missing_selector_[i].getCurrentMissing().x;
               map_pub_list_.array[i].target_position_y =
                   missing_selector_[i].getCurrentMissing().y;
+              
             }
+          }
           }
         }
 
@@ -616,7 +662,7 @@ void RmTower::mapMain()
         {
           float angle = vel_[i].y / vel_[i].x;
           vel_[i].x = vel_[i].x / abs(vel_[i].x) * max_vel * cos(angle);
-          vel_[i].y = vel_[i].y / abs(vel_[i].y) * max_vel * sin(angle);
+          vel_[i].y = vel_[i].y / abs(vel_[i].y) * max_vel * sin(angle);//
         }
 
         if (ros::Time::now() - last_warning_flying_slope_time_ > ros::Duration(8.0f)) {
@@ -659,6 +705,7 @@ void RmTower::mapMain()
         //          radar_warning_state_.warning_flying_slope = true;
 //        else
 //          radar_warning_state_.warning_flying_slope = false;
+       
       }
 
       last_pub_time_ = ros::Time::now();
