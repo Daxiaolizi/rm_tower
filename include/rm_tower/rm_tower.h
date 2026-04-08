@@ -9,10 +9,18 @@
 #include "rm_msgs/DartInfo.h"
 #include "rm_msgs/EventData.h"
 #include "rm_msgs/GameRobotHp.h"
+#include "rm_msgs/RadarData.h"
 #include "rm_msgs/RadarInfo.h"
 #include "rm_msgs/RadarToSentry.h"
 #include "rm_msgs/RadarWarningState.h"
 #include "rm_msgs/SentryAttackingTarget.h"
+#include "rm_msgs/RadarCmd.h"
+#include "rm_msgs/RadarWirelessEnemyCallSign.h"
+#include "rm_msgs/RadarWirelessEnemyCoinAndFieldStatus.h"
+#include "rm_msgs/RadarWirelessEnemyProjectileAllowance.h"
+#include "rm_msgs/RadarWirelessEnemyRobotBuff.h"
+#include "rm_msgs/RadarWirelessEnemyRobotHp.h"
+#include "rm_msgs/RadarWirelessEnemyRobotPos.h"
 #include "time_change_missing.hpp"
 #include <boost/shared_ptr.hpp>
 #include <boost/thread/shared_mutex.hpp>
@@ -34,6 +42,7 @@
 #include <sensor_msgs/Image.h>
 #include <std_msgs/String.h>
 #include <thread>
+#include <array>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl/PCLPointCloud2.h>
@@ -111,8 +120,9 @@ private:
   void radarLeftMapCallBack(const rm_msgs::ClientMapDataArray& data_array);
   void radarRightMapCallBack(const rm_msgs::ClientMapDataArray& data_array);
   void radarMapCallBack(const rm_msgs::ClientMapDataArray& data_array);
+  void allyMapCallBack(const rm_msgs::ClientMapDataArray& data_array);
 
-  void gameRobotHpCallBack(const rm_msgs::GameRobotHp& robotHp);
+  // void gameRobotHpCallBack(const rm_msgs::GameRobotHp& robotHp);
   // void eventDataCallBack(const rm_msgs::EventData& eventData);
   void dartRemainingTimeDataCallBack(const rm_msgs::DartInfo& dartRemainingTime);
   void sentryAttackingTargetCallBack(const rm_msgs::SentryAttackingTarget& sentryAttackingTarget);
@@ -124,6 +134,15 @@ private:
 
   void initialize(ros::NodeHandle& nh);
 
+  std::atomic<bool> is_outpost_alive_{false};
+  int green_light_missing_frames_{0};
+    
+  struct Pose2DCache {
+    float x{0.f};
+    float y{0.f};
+    bool valid{false};
+    ros::Time stamp{};
+  };
   boost::shared_mutex mark_lock_;
   std::mutex map_mtx_;
   bool target_is_red_;
@@ -137,6 +156,11 @@ private:
   int dart_time_ = 0;
   pcl::PointCloud<pcl::PointXYZ>::Ptr latest_clusters_;
   std::mutex clusters_mutex_;//mapMain和回调会在不同线程中访问数据
+  std::array<Pose2DCache, ROBOT_NUM> ally_pose_cache_{};
+  std::array<bool, ROBOT_NUM> own_special_mark_{ {false, false, false, false, false, false} };
+
+
+
 
 
   ros::Subscriber game_status_sub_;
@@ -149,6 +173,7 @@ private:
   ros::Subscriber radar_right_map_sub_;
   ros::Subscriber radar_cluster_sub_;
   ros::Subscriber radar_map_sub_;
+  ros::Subscriber ally_map_sub_;
 
   ros::Subscriber dart_position_sub_;
   ros::Subscriber right_camera_sub_;
