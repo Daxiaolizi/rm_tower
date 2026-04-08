@@ -364,14 +364,14 @@ void RmTower::rightCameraCallBack(
     }
     if (dart_missing_time_ != 0)
     {
-      if (ros::Time::now() - last_warning_dart_time_ > ros::Duration(45.0f))
-      {
+      // if (ros::Time::now() - last_warning_dart_time_ > ros::Duration(45.0f))
+      // {
         std_msgs::String msg;
         msg.data = "Warning_Dart";
         for (int i = 0; i < 5; i++)
           radar_custom_info_pub_.publish(msg);
         last_warning_dart_time_ = ros::Time::now();
-      }
+      // }
     }
 //      radar_warning_state_.warning_dart = true;
 //    else
